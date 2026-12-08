@@ -2,30 +2,59 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
+  OnModuleInit,
 } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
 import { CreateRecipeDto } from './dto/create-recipe.dto';
 import { UpdateRecipeDto } from './dto/update-recipe.dto';
-import { Recipe } from './entities/recipe.entity';
 import { INITIAL_RECIPES } from './recipes.data';
 
 @Injectable()
-export class RecipesService {
-  // In-memory array storage as requested in Tugas 9
-  private recipes: Recipe[] = [...INITIAL_RECIPES];
+export class RecipesService implements OnModuleInit {
+  constructor(private readonly prisma: PrismaService) {}
 
-  create(createRecipeDto: CreateRecipeDto): Recipe {
-    // Check duplicate title
-    const titleExists = this.recipes.some(
-      (r) =>
-        r.title.trim().toLowerCase() === createRecipeDto.title.trim().toLowerCase(),
-    );
-    if (titleExists) {
+  async onModuleInit() {
+    const count = await this.prisma.recipe.count();
+    if (count === 0) {
+      for (const r of INITIAL_RECIPES) {
+        await this.prisma.recipe.create({
+          data: {
+            slug: r.slug,
+            title: r.title,
+            description: r.description,
+            category: r.category,
+            categories: r.categories ?? [],
+            time: r.time,
+            servings: r.servings,
+            difficulty: r.difficulty,
+            rating: r.rating ?? 0,
+            popularity: r.popularity ?? 60,
+            image: r.image,
+            ingredients: r.ingredients as any,
+            steps: r.steps,
+            tips: r.tips,
+            tags: r.tags ?? [],
+          },
+        });
+      }
+    }
+  }
+
+  async create(createRecipeDto: CreateRecipeDto) {
+    const existingTitle = await this.prisma.recipe.findFirst({
+      where: {
+        title: {
+          equals: createRecipeDto.title.trim(),
+          mode: 'insensitive',
+        },
+      },
+    });
+    if (existingTitle) {
       throw new ConflictException(
         `Resep dengan judul "${createRecipeDto.title}" sudah terdaftar!`,
       );
     }
 
-    // Generate slug if not provided
     const slug =
       createRecipeDto.slug ||
       createRecipeDto.title
@@ -33,58 +62,66 @@ export class RecipesService {
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/(^-|-$)/g, '');
 
-    // Check duplicate slug
-    const slugExists = this.recipes.some((r) => r.slug === slug);
-    if (slugExists) {
-      throw new ConflictException(`Resep dengan slug "${slug}" sudah terdaftar!`);
+    const existingSlug = await this.prisma.recipe.findUnique({
+      where: { slug },
+    });
+    if (existingSlug) {
+      throw new ConflictException(
+        `Resep dengan slug "${slug}" sudah terdaftar!`,
+      );
     }
 
-    const newRecipe: Recipe = {
-      ...createRecipeDto,
-      id: String(Date.now()),
-      slug,
-      rating: createRecipeDto.rating ?? 0,
-      popularity: createRecipeDto.popularity ?? 60,
-      categories: createRecipeDto.categories ?? [
-        createRecipeDto.category.toLowerCase().replace(/\s+/g, '-'),
-      ],
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-
-    this.recipes.unshift(newRecipe);
-    return newRecipe;
+    return this.prisma.recipe.create({
+      data: {
+        ...createRecipeDto,
+        slug,
+        rating: createRecipeDto.rating ?? 0,
+        popularity: createRecipeDto.popularity ?? 60,
+        categories: createRecipeDto.categories ?? [
+          createRecipeDto.category.toLowerCase().replace(/\s+/g, '-'),
+        ],
+        ingredients: createRecipeDto.ingredients as any,
+        tags: createRecipeDto.tags ?? [],
+      },
+    });
   }
 
-  findAll(search?: string, category?: string): Recipe[] {
-    let result = [...this.recipes];
+  async findAll(search?: string, category?: string) {
+    const where: any = {};
 
     if (category) {
-      const cat = category.toLowerCase();
-      result = result.filter(
-        (r) =>
-          r.category.toLowerCase() === cat ||
-          (r.categories && r.categories.some((c) => c.toLowerCase() === cat)),
-      );
+      where.OR = [
+        { category: { equals: category, mode: 'insensitive' } },
+        { categories: { has: category.toLowerCase() } },
+      ];
     }
 
     if (search) {
-      const q = search.toLowerCase();
-      result = result.filter(
-        (r) =>
-          r.title.toLowerCase().includes(q) ||
-          r.description.toLowerCase().includes(q) ||
-          (r.tags && r.tags.some((t) => t.toLowerCase().includes(q))),
-      );
+      const searchFilter = [
+        { title: { contains: search, mode: 'insensitive' } },
+        { description: { contains: search, mode: 'insensitive' } },
+      ];
+      if (where.OR) {
+        where.AND = [{ OR: where.OR }, { OR: searchFilter }];
+        delete where.OR;
+      } else {
+        where.OR = searchFilter;
+      }
     }
 
-    return result;
+    return this.prisma.recipe.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+    });
   }
 
-  findOne(idOrSlug: string): Recipe {
-    const recipe = this.recipes.find(
-      (r) => r.id === idOrSlug || r.slug === idOrSlug,
-    );
+  async findOne(idOrSlug: string) {
+    const recipe = await this.prisma.recipe.findFirst({
+      where: {
+        OR: [{ id: idOrSlug }, { slug: idOrSlug }],
+      },
+    });
+
     if (!recipe) {
       throw new NotFoundException(
         `Resep dengan ID atau slug "${idOrSlug}" tidak ditemukan!`,
@@ -93,23 +130,19 @@ export class RecipesService {
     return recipe;
   }
 
-  update(idOrSlug: string, updateRecipeDto: UpdateRecipeDto): Recipe {
-    const index = this.recipes.findIndex(
-      (r) => r.id === idOrSlug || r.slug === idOrSlug,
-    );
-    if (index === -1) {
-      throw new NotFoundException(
-        `Resep dengan ID atau slug "${idOrSlug}" tidak ditemukan!`,
-      );
-    }
+  async update(idOrSlug: string, updateRecipeDto: UpdateRecipeDto) {
+    const current = await this.findOne(idOrSlug);
 
     if (updateRecipeDto.title) {
-      const targetTitle = updateRecipeDto.title.trim().toLowerCase();
-      const conflict = this.recipes.some(
-        (r, idx) =>
-          idx !== index &&
-          r.title.trim().toLowerCase() === targetTitle,
-      );
+      const conflict = await this.prisma.recipe.findFirst({
+        where: {
+          id: { not: current.id },
+          title: {
+            equals: updateRecipeDto.title.trim(),
+            mode: 'insensitive',
+          },
+        },
+      });
       if (conflict) {
         throw new ConflictException(
           `Resep dengan judul "${updateRecipeDto.title}" sudah terdaftar!`,
@@ -117,28 +150,24 @@ export class RecipesService {
       }
     }
 
-    const current = this.recipes[index];
-    const updatedRecipe: Recipe = {
-      ...current,
-      ...updateRecipeDto,
-      updatedAt: new Date(),
-    };
-
-    this.recipes[index] = updatedRecipe;
-    return updatedRecipe;
-  }
-
-  remove(idOrSlug: string): { message: string; recipe: Recipe } {
-    const index = this.recipes.findIndex(
-      (r) => r.id === idOrSlug || r.slug === idOrSlug,
-    );
-    if (index === -1) {
-      throw new NotFoundException(
-        `Resep dengan ID atau slug "${idOrSlug}" tidak ditemukan!`,
-      );
+    const data: any = { ...updateRecipeDto };
+    if (updateRecipeDto.ingredients) {
+      data.ingredients = updateRecipeDto.ingredients as any;
     }
 
-    const [deleted] = this.recipes.splice(index, 1);
+    return this.prisma.recipe.update({
+      where: { id: current.id },
+      data,
+    });
+  }
+
+  async remove(idOrSlug: string) {
+    const current = await this.findOne(idOrSlug);
+
+    const deleted = await this.prisma.recipe.delete({
+      where: { id: current.id },
+    });
+
     return {
       message: `Resep "${deleted.title}" berhasil dihapus.`,
       recipe: deleted,

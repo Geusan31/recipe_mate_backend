@@ -28,7 +28,7 @@ Arif Amrulloh, S.Kom., M.Kom.
 ---
 
 ### 2. Implementasi Endpoint AI di Backend (`POST /ai/generate-recipe`)
-* **Penyimpanan API Key:** `GROQ_API_KEY` disimpan di `.env` backend (`src/ai/ai.service.ts` membacanya via `process.env.GROQ_API_KEY`).
+* **Penyimpanan API Key:** `GROQ_API_KEY` disimpan di `.env` backend (`src/ai/ai.service.ts` membacanya via `process.env.GROQ_API_KEY`) menggunakan model `openai/gpt-oss-20b` dengan `response_format: { type: 'json_object' }`.
 * **Proteksi Endpoint:** `AiController` menggunakan `@UseGuards(JwtAuthGuard)` mengikuti pola Pekan 11.
 * **Validasi Input:** `GenerateRecipeDto` memvalidasi `prompt` (`@IsString()`, `@IsNotEmpty()`, `@MinLength(5)`, `@MaxLength(500)`).
 * **Normalisasi Output:** Fungsi `normalize(rawOutput)` pada `AiService` mem-parsing JSON, memeriksa tipe data setiap field (`title`, `category`, `time`, `servings`, `difficulty`, `ingredients`, `steps`), dan memberikan nilai *fallback* aman jika format tidak sesuai.
@@ -36,7 +36,7 @@ Arif Amrulloh, S.Kom., M.Kom.
 ---
 
 ### 3. Integrasi Frontend dengan Prinsip *Human-in-the-Loop*
-Pada halaman `/kelola-resep` (`ManageRecipesPage.jsx`), hasil dari endpoint AI **hanya mengisi state formulir (`formData`) sebagai draf**. Pengguna tetap harus memeriksa, mengedit bila perlu, dan menekan tombol **"Simpan Resep ke Backend"** secara sadar sebelum data dikirim ke `POST /recipes` dan disimpan permanen ke PostgreSQL. Hal ini mencegah data halusinasi atau tidak akurat masuk ke database tanpa verifikasi manusia.
+Pada halaman `/kelola-resep` (`ManageRecipesPage.jsx`), hasil dari endpoint AI **hanya mengisi state formulir (`formData`) sebagai draf**. Pengguna tetap harus memeriksa, mengedit bila perlu, dan menekan tombol **"Simpan Resep"** secara sadar sebelum data dikirim ke `POST /recipes` dan disimpan permanen ke PostgreSQL. Hal ini mencegah data halusinasi atau tidak akurat masuk ke database tanpa verifikasi manusia.
 
 ![Tampilan AI Draft Generator](docs/screenshots/p13_frontend_ai_draft.png)
 

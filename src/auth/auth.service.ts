@@ -3,7 +3,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import { signJwt } from './jwt.helper';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto, RegisterDto } from './dto/auth.dto';
@@ -12,7 +12,6 @@ import { LoginDto, RegisterDto } from './dto/auth.dto';
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly jwtService: JwtService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -52,7 +51,10 @@ export class AuthService {
     }
 
     const payload = { sub: user.id, email: user.email, name: user.name };
-    const accessToken = await this.jwtService.signAsync(payload);
+    const accessToken = signJwt(
+      payload,
+      process.env.JWT_SECRET ?? 'recipemate-dev-secret-ganti-di-production',
+    );
 
     return {
       accessToken,

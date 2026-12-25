@@ -4,14 +4,13 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import { verifyJwt } from './jwt.helper';
+
 const JWT_SECRET =
   process.env.JWT_SECRET ?? 'recipemate-dev-secret-ganti-di-production';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly jwtService: JwtService) {}
-
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
     const authHeader = request.headers?.authorization as string | undefined;
@@ -22,9 +21,7 @@ export class JwtAuthGuard implements CanActivate {
 
     const token = authHeader.slice(7);
     try {
-      const payload = await this.jwtService.verifyAsync(token, {
-        secret: JWT_SECRET,
-      });
+      const payload = verifyJwt(token, JWT_SECRET);
       request.user = payload;
       return true;
     } catch {

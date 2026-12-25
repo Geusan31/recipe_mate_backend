@@ -1,3 +1,3 @@
-const handler = require('../dist/main').default;
+const handler = require('../dist/src/main').default;
 
 module.exports = handler;
